@@ -79,6 +79,89 @@ function(){this.H();var a=new Int16Array(J(this.data.samples.length,2));E(this.d
 this.f,a,0,this.data.samples.length);this.m(this.fmt.numChannels,this.fmt.sampleRate,"8m",Da(a),{container:this.v()})};l.prototype.fromMuLaw=function(a){a=void 0===a?"16":a;this.m(this.fmt.numChannels,this.fmt.sampleRate,"16",Fa(this.data.samples),{container:this.v()});"16"!=a&&this.toBitDepth(a)};l.prototype.toBitDepth=function(a,b){var c=a,d=this.bitDepth;void 0===b||b||("32f"!=a&&(c=this.f.h.toString()),d=""+this.f.h);this.T();var e=this.getSamples(!0),f=new Float64Array(e.length),g=d;if(-1<["32f",
 "64"].indexOf(g)&&-1<["32f","64"].indexOf(c))f.set(e);else{X(g);X(c);d=va(g,c);var k={fa:Math.pow(2,parseInt(g,10))/2,da:Math.pow(2,parseInt(c,10))/2,ea:Math.pow(2,parseInt(g,10))/2-1,ca:Math.pow(2,parseInt(c,10))/2-1};Y(g,e,!0);g=0;for(var r=e.length;g<r;g++)f[g]=d(e[g],k);Y(c,f,!1)}this.m(this.fmt.numChannels,this.fmt.sampleRate,a,f,{container:this.v()})};l.prototype.toSampleRate=function(a,b){this.xa(a);var c=this.getSamples(),d=[];if(c.constructor===Float64Array)d=ha(c,this.fmt.sampleRate,a,b);
 else for(var e=0;e<c.length;e++)d.push(ha(c[e],this.fmt.sampleRate,a,b));this.m(this.fmt.numChannels,a,this.bitDepth,d,{container:this.v()})};l.prototype.xa=function(a){if(1>a||4294967295<this.fmt.bitsPerSample/8*this.fmt.numChannels*a)throw Error("Invalid sample rate.");if(-1<["4","8a","8m"].indexOf(this.bitDepth))throw Error("wavefile can't change the sample rate of compressed files.");};l.prototype.H=function(){this.T();"16"!=this.bitDepth&&this.toBitDepth("16")};l.prototype.T=function(){"8a"==
-this.bitDepth?this.fromALaw():"8m"==this.bitDepth?this.fromMuLaw():"4"==this.bitDepth&&this.fromIMAADPCM()};l.prototype.v=function(){return"RF64"==this.container?"RIFF":this.container};l.prototype.m=function(a,b,c,d,e){var f=new w;Object.assign(this.fmt,f.fmt);Object.assign(this.fact,f.fact);Object.assign(this.ds64,f.ds64);Object.assign(this.data,f.data);this.W(a,b,c,d,e)};P(m,l);m.prototype.fromBase64=function(a){this.fromBuffer(ra(a))};m.prototype.toBase64=function(){for(var a=this.toBuffer(),b=
+this.bitDepth?this.fromALaw():"8m"==this.bitDepth?this.fromMuLaw():"4"==this.bitDepth&&this.fromIMAADPCM()};l.prototype.v=function(){return"RF64"==this.container?"RIFF":this.container};l.prototype.m=function(a,b,c,d,e){var f=new w;Object.assign(this.fmt,f.fmt);Object.assign(this.fact,f.fact);Object.assign(this.ds64,f.ds64);Object.assign(this.data,f.data);this.W(a,b,c,d,e)};P(m,l);
+l.prototype.dropFrames=function(start,count){
+  var numFrames=this.data.samples.length/this.fmt.blockAlign;
+  if(start<0||count<0||start+count>numFrames){throw new Error('Range error.');}
+  if(!count){return;}
+  var frameBytes=this.fmt.blockAlign;
+  var startByte=start*frameBytes;
+  var removedBytes=count*frameBytes;
+  var oldSamples=this.data.samples;
+  var newSamples=new Uint8Array(oldSamples.length-removedBytes);
+  newSamples.set(oldSamples.slice(0,startByte),0);
+  newSamples.set(oldSamples.slice(startByte+removedBytes),startByte);
+  this.data.samples=newSamples;
+  this.data.chunkSize=newSamples.length;
+  this.dropCueFrames_(start,count);
+  this.dropSmplFrames_(start,count);
+};
+l.prototype.dropCueFrames_=function(start,count){
+  if(!this.cue.chunkId){return;}
+  var end=start+count;
+  var keptPoints=[];
+  var removedNames=[];
+  for(var i=0;i<this.cue.points.length;i++){
+    var point=this.cue.points[i];
+    var offset=point.dwSampleOffset;
+    if(offset>=start&&offset<end){removedNames.push(point.dwName);continue;}
+    if(offset>=end){offset-=count;}
+    keptPoints.push({oldName:point.dwName,point:{
+      dwName:0,dwPosition:point.dwPosition,fccChunk:point.fccChunk,
+      dwChunkStart:point.dwChunkStart,dwBlockStart:point.dwBlockStart,
+      dwSampleOffset:offset}});
+  }
+  if(!keptPoints.length){
+    this.cue.points=[];this.cue.dwCuePoints=0;this.cue.chunkId='';
+    this.I();return;
+  }
+  var adtlIndex=this.C('adtl');
+  var adtlSubChunks=adtlIndex!==null?this.LIST[adtlIndex].subChunks:[];
+  for(var k=0;k<keptPoints.length;k++){
+    var oldName=keptPoints[k].oldName;
+    var tempName=-(k+1);
+    keptPoints[k].point.dwName=tempName;
+    for(var s=0;s<adtlSubChunks.length;s++){
+      if(adtlSubChunks[s].dwName===oldName){adtlSubChunks[s].dwName=tempName;}
+    }
+  }
+  this.cue.points=keptPoints.map(function(e){return e.point;});
+  this.cue.dwCuePoints=keptPoints.length;
+  if(adtlIndex!==null){
+    adtlSubChunks=adtlSubChunks.filter(function(sc){
+      return removedNames.indexOf(sc.dwName)===-1;});
+    for(var c2=0;c2<adtlSubChunks.length;c2++){
+      if(adtlSubChunks[c2].dwName<0){adtlSubChunks[c2].dwName=-adtlSubChunks[c2].dwName;}
+    }
+    this.LIST[adtlIndex].subChunks=adtlSubChunks;
+  }
+  for(var p=0;p<this.cue.points.length;p++){
+    this.cue.points[p].dwName=-this.cue.points[p].dwName;
+  }
+};
+l.prototype.dropSmplFrames_=function(start,count){
+  if(!this.smpl.chunkId){return;}
+  var end=start+count;
+  var keptLoops=[];
+  for(var i=0;i<this.smpl.loops.length;i++){
+    var loop=this.smpl.loops[i];
+    var loopStart=loop.dwStart;
+    var loopEnd=loop.dwEnd;
+    if(loopStart>=start&&loopEnd<end){continue;}
+    if(loopStart>=end){loopStart-=count;loopEnd-=count;}
+    else if(loopEnd<start){/* before range */}
+    else{
+      if(loopStart>=start){loopStart=start;}
+      if(loopEnd>=end){loopEnd-=count;}
+    }
+    if(loopEnd<=loopStart){continue;}
+    keptLoops.push({dwName:loop.dwName,dwType:loop.dwType,
+      dwStart:loopStart,dwEnd:loopEnd,dwFraction:loop.dwFraction,
+      dwPlayCount:loop.dwPlayCount});
+  }
+  this.smpl.loops=keptLoops;
+  this.smpl.dwNumSampleLoops=keptLoops.length;
+};
+m.prototype.fromBase64=function(a){this.fromBuffer(ra(a))};m.prototype.toBase64=function(){for(var a=this.toBuffer(),b=
 "",c=0;c<a.length;c+=3)b+="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[a[c]>>2],b+="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(a[c]&3)<<4|a[c+1]>>4],b+="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(a[c+1]&15)<<2|a[c+2]>>6],b+="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[a[c+2]&63];2===a.length%3?b=b.substring(0,b.length-1)+"=":1===a.length%3&&(b=b.substring(0,b.length-2)+"==");return b};m.prototype.toDataURI=
 function(){return"data:audio/wav;base64,"+this.toBase64()};m.prototype.fromDataURI=function(a){this.fromBase64(a.replace("data:audio/wav;base64,",""))};n.WaveFile=m;Object.defineProperty(n,"__esModule",{value:!0})}"object"===typeof exports&&"undefined"!==typeof module?W(exports):"function"===typeof define&&define.amd?define(["exports"],W):(V=V||self,W(V.wavefile={}));

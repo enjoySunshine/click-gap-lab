@@ -226,6 +226,17 @@ declare module wavefile {
     toSampleRate(samples: number, options?:object): void;
 
     /**
+     * Remove a range of frames from the audio, shifting the remaining
+     * frames together. A frame holds one sample per channel. Cue points
+     * and 'smpl' loops referencing the deleted frames are shifted or
+     * removed along with them. The sample rate, channel count and bit
+     * depth are not changed.
+     * @param {number} start The index of the first frame to be removed.
+     * @param {number} count How many frames should be removed.
+     */
+    dropFrames(start: number, count: number): void;
+
+    /**
      * Encode a 16-bit wave file as 4-bit IMA ADPCM.
      * @throws {Error} If sample rate is not 8000.
      * @throws {Error} If number of channels is not 1.
